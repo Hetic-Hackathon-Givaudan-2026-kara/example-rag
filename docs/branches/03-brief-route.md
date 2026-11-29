@@ -29,8 +29,7 @@ Couches touchées : `api` (routers, deps), `services`, `clients`, `schemas`, `co
 - Prompt sans exemple de valeur : un petit modèle recopie les exemples d'un prompt (probable origine de « sans sucre »).
 
 ## Mesures en mode réel (machine de 8 Go, 4 cœurs, sans GPU)
-Demande : « Un arôme fruits rouges naturel pour ma boisson protéinée », trois essais à chaud : 15,3 s, 9,1 s, 6,8 s.
-Médiane 10,4 s. Le modèle reste en mémoire 60 min (`ollama ps` : environ 59 min). Le schéma JSON est accepté par Ollama.
+Demande : « Un arôme fruits rouges naturel pour ma boisson protéinée », modèles chargés au démarrage en arrière-plan (85 à 111 s), puis gardés 60 min (`ollama ps`indique environ 59 min). Un brief à chaud prend 9,2 s en médiane, de 5,9 à 22,1 s (7 essais en 2 séries, machine de 8 Go sans GPU). Cible de 3 s non atteinte (voir #13). Le schéma JSON est accepté par Ollama.
 
 ## Comment tester
 `ruff check .` · `mypy` · `pytest` · régénérer le contrat : `python -m scripts.export_openapi`
