@@ -1,118 +1,81 @@
-# Story RAG API
+# Service IA : plateforme de commande intelligente
 
-Pose des questions sur une histoire pour enfants (`story.txt`) via une API FastAPI.
-Les passages pertinents sont retrouvés dans une base vectorielle (ChromaDB), puis un
-LLM Ollama rédige la réponse.
+Service Python / FastAPI du projet « plateforme de commande intelligente » (Givaudan AI Challenge 2026, thématique 02,
+équipe Wintchers, groupe 9). Il transforme la demande d'un client B2B, écrite avec ses mots, en critères structurés
+(le « brief ») grâce à un modèle de langage local. Données fictives uniquement. L'interface et les commandes sont dans
+le dépôt `hackathon-app`.
 
-## Fichiers du projet
+## Ce qui est réel, ce qui ne l'est pas
 
-| Fichier            | Rôle |
-|--------------------|------|
-| `story.txt`        | L'histoire pour enfants, source des réponses. Le titre est sur la première ligne, les chapitres commencent par « Chapitre N : … » ou « I. … ». |
-| `ingest.py`        | Charge l'histoire dans la base : découpe le texte par chapitre en morceaux d'environ 800 caractères, calcule leurs embeddings avec Ollama et les enregistre dans ChromaDB. Peut être relancé sans créer de doublons. Accepte un autre fichier en argument : `python ingest.py autre.txt`. |
-| `clean.py`         | Vide la base (supprime la collection ChromaDB), pour recharger l'histoire ou changer de modèle d'embeddings. |
-| `api.py`           | L'API FastAPI avec son Swagger : retrouve les passages proches de la question, puis demande au LLM d'y répondre simplement, comme à un enfant. Contient aussi le prompt système. |
-| `list.py`          | Affiche le contenu de la base : modèle d'embeddings utilisé, nombre de morceaux, puis chaque morceau (identifiant, taille, aperçu du texte) groupé par chapitre. Avec `--full`, affiche le texte complet. |
-| `rag.py`           | Code partagé par les scripts : connexion à ChromaDB, calcul des embeddings et appel du LLM via Ollama. |
-| `config.py`        | Tous les réglages (modèles, chemins, taille des morceaux, nombre de passages), modifiables par variables d'environnement. |
-| `requirements.txt` | Dépendances Python : FastAPI, Uvicorn, Ollama, ChromaDB. |
-| `.gitignore`       | Exclut de git le venv, la base `chroma_db/`, les caches Python et les fichiers locaux. |
-| `chroma_db/`       | Base vectorielle créée par `ingest.py` (non versionnée). |
+| Fonction | État |
+| :-- | :-- |
+| `GET /health` | Réel |
+| `POST /brief` : extraction des critères par Qwen 2.5 1,5B (Ollama) | Réel, avec un contrôle de traçabilité côté serveur |
+| Mode démo `LLM_MODE=fake` (faux modèle à mots-clés) | Simulé, signalé par l'en-tête `X-LLM-Mode: fake` |
+| Questions de précision (`/questions`, carte #16) | Pas encore dans ce dépôt |
+| Catalogue et recommandation (`/recommend`, cartes #15 et #17) | Pas encore dans ce dépôt |
+| Relais vers un expert, e-mails, prix, délais | Simulés ou hors périmètre |
 
-## Installation
+## Démarrage rapide
 
-Prérequis : Python 3.10+ et [Ollama](https://ollama.com) lancé en local.
+Prérequis : Python 3.12.
 
-### 1. Créer et activer un environnement virtuel
+    python -m venv .venv && source .venv/bin/activate
+    pip install -r requirements-dev.txt
+    cp .env.example .env
 
-```bash
-python -m venv .venv
-```
+Sans Ollama (faux modèle) :
 
-Puis l'activer selon votre terminal :
+    LLM_MODE=fake uvicorn app.main:app --port 8000
 
-| Terminal                  | Commande                          |
-|---------------------------|-----------------------------------|
-| Windows PowerShell        | `.venv\Scripts\Activate.ps1`      |
-| Windows cmd               | `.venv\Scripts\activate.bat`      |
-| Git Bash (Windows)        | `source .venv/Scripts/activate`   |
-| macOS / Linux             | `source .venv/bin/activate`       |
-
-Si PowerShell refuse d'exécuter le script d'activation, autorisez-le pour votre
-utilisateur une fois pour toutes :
-
-```powershell
-Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
-```
-
-Le nom `(.venv)` apparaît alors au début de l'invite. Pour sortir du venv : `deactivate`.
-
-### 2. Installer les dépendances
-
-```bash
-pip install -r requirements.txt
-```
-
-### 3. Télécharger les modèles Ollama
-
-```bash
-ollama pull nomic-embed-text   # modèle d'embeddings
-ollama pull qwen2.5:1.5b         # LLM (ou un autre, voir Configuration)
-```
-
-## Utilisation
-
-```bash
-python ingest.py        # charge story.txt dans la base (chroma_db/)
-python list.py          # affiche le contenu de la base (--full pour le texte complet)
-python clean.py         # vide la base
-python api.py           # lance l'API sur http://127.0.0.1:8000
-```
-
-Swagger : http://127.0.0.1:8000/docs
-
-Pour recharger après modification de l'histoire : `python clean.py` puis `python ingest.py`.
-
-## Endpoints
-
-| Méthode | Route     | Rôle                                                   |
-|---------|-----------|--------------------------------------------------------|
-| GET     | `/health` | Nombre de morceaux en base et modèles utilisés         |
-| POST    | `/search` | Passages retrouvés seulement (sans LLM), pour déboguer |
-| POST    | `/ask`    | Réponse du LLM + passages sources                      |
-
-Corps de requête : `{"question": "Comment s'appelle le cheval de Léo ?", "top_k": 4}`
-
-## Configuration (variables d'environnement)
-
-| Variable      | Défaut              |
-|---------------|---------------------|
-| `LLM_MODEL`   | `qwen2.5:1.5b`        |
-| `EMBED_MODEL` | `nomic-embed-text`  |
-| `OLLAMA_HOST` | `http://localhost:11434` |
-| `CHROMA_DIR`  | `./chroma_db`       |
-| `STORY_PATH`  | `./story.txt`       |
-| `CHUNK_SIZE`  | `800` (caractères)  |
-| `TOP_K`       | `4`                 |
-
-Si vous changez `EMBED_MODEL`, relancez `clean.py` puis `ingest.py` : les vecteurs
-de deux modèles différents ne sont pas compatibles.
-
-## Modèles Ollama du service IA (projet Givaudan)
-
-| Rôle | Modèle (tag exact) | Taille |
-| :-- | :-- | :-- |
-| Génération | `qwen2.5:1.5b-instruct-q4_K_M` | environ 1 Go |
-| Embeddings | `nomic-embed-text` | environ 270 Mo |
-
-Installation :
+Avec Ollama (mode réel) :
 
     ollama pull qwen2.5:1.5b-instruct-q4_K_M
     ollama pull nomic-embed-text
-    curl http://localhost:11434/api/tags
+    uvicorn app.main:app --port 8000
 
-Le tag `qwen2.5:1.5b-instruct-q4`, cité dans le document de choix du modèle, n'existe pas dans la bibliothèque Ollama.
+Un essai :
 
-Le premier appel à froid a pris de 85 à 111 s sur la machine de développement : l'API charge les modèles au démarrage
-(`OllamaClient.warm_up()`). Réglages dans `.env` : `OLLAMA_TIMEOUT_S`, `OLLAMA_KEEP_ALIVE`, `OLLAMA_MAX_RETRIES`.
-Mesures détaillées : `docs/branches/01-ollama-qwen-setup.md`.
+    curl -s -X POST localhost:8000/brief -H "Content-Type: application/json" \
+      -d '{"texte": "Un arôme fruits rouges naturel pour ma boisson protéinée"}'
+
+Documentation interactive : `http://localhost:8000/docs`. Contrat d'API : `openapi.yaml`.
+Le chargement des modèles prend 85 à 111 s au démarrage sur la machine de développement : il se fait en arrière-plan.
+
+## Mesures (machine de 8 Go, 4 cœurs, sans GPU)
+
+- Premier appel à froid : 85 à 111 s (chargement du modèle).
+- Un brief à chaud : médiane 9,2 s, de 5,9 à 22,1 s (7 essais). La cible initiale de 3 s n'est pas atteinte.
+- Qualité : sur 4 demandes, le modèle seul a rempli un champ non dit dans 3 cas ; le contrôle côté serveur les a écartés.
+  Premier essai, pas une évaluation. Détails : `docs/branches/01-ollama-qwen-setup.md` et `03-brief-route.md`.
+
+## Structure
+
+    app/api/        routes HTTP et assemblage des dépendances
+    app/services/   logique métier : extraction du brief, contrôle de traçabilité
+    app/clients/    Ollama et faux modèle
+    app/repositories/  accès à ChromaDB
+    app/schemas/    forme des données
+    app/core/       configuration, erreurs, journalisation
+    docs/           architecture, conventions, une note par branche
+    schema/         schéma JSON du brief et exemples
+    scripts/        exports du schéma et du contrat
+
+## Qualité
+
+    ruff check .
+    mypy
+    pytest
+
+La CI (GitHub Actions) lance ces trois contrôles à chaque push.
+
+## Documentation
+
+- `docs/architecture.md` : couches et règles de dépendance
+- `CONTRIBUTING.md` : branches, commits, pull requests, ajouter une route
+- `docs/branches/` : décisions et mesures de chaque branche
+
+## Origine et licence
+
+Le projet est parti de l'exemple de RAG de `hmicn/example-rag`, conservé sous le tag `example-rag-original`.
+Licence : non définie à ce jour, à décider par l'équipe.

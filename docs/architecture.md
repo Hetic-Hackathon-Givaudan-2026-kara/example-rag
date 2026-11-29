@@ -25,7 +25,8 @@ Ollama et le faux modèle (selon `LLM_MODE`). Les routers et les services ne con
 - Changer de modèle ne touche que `clients/`, changer de base ne touche que `repositories/`.
 - Chaque personne travaille sur des fichiers différents, donc moins de conflits Git.
 
-## Code hérité de l'exemple du professeur
+## Code d'origine
 
-`api.py`, `rag.py`, `config.py`, `ingest.py`, `clean.py`, `list.py`, `story.txt` parlent d'une histoire pour enfants.
-Ils sont remplacés, pas portés : chaque fichier est supprimé quand son remplaçant existe.
+L'exemple du professeur (`hmicn/example-rag`) est conservé sous le tag `example-rag-original`
+(`git show example-rag-original:ingest.py`). L'ingestion du catalogue se refait avec `OllamaClient.embed_documents`,
+puis `CatalogRepository.reset()` et `upsert()`.
