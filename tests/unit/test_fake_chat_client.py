@@ -21,7 +21,7 @@ def test_demo_request_is_understood() -> None:
 def test_soap_request_is_a_fragrance() -> None:
     brief = ask("Je cherche une senteur premium pour une gamme de savons")
     assert brief.metier == "fragrances"
-    assert brief.application == "gamme de savons"
+    assert brief.application == "savons"
     assert brief.contraintes == ["premium"]
 
 

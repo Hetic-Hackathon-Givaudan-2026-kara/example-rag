@@ -22,6 +22,14 @@ Couches touchées : `api` (routers, deps), `services`, `clients`, `schemas`, `co
 - Faux modèle déterministe signalé par `X-LLM-Mode: fake` : il comprend quelques mots-clés et ne se fait pas passer pour une IA.
 - Mise en route des modèles dans un fil d'arrière-plan : l'API répond tout de suite, le premier appel réel attend le chargement.
 - `openapi.yaml` est généré depuis l'application et vérifié par un test (ADR-10).
+- Contrôle de traçabilité (`app/services/grounding.py`) : au premier test réel, le modèle 1,5B a rempli `format`
+  (« liquide ») et `contraintes` (« sans sucre ») sans que le client les ait écrits : la jauge passait à 100 % et la
+  question « poudre ou prêt à boire ? » disparaissait. Le code écarte toute valeur sans trace dans le texte du client.
+  Mieux vaut une question de plus qu'un champ inventé.
+- Prompt sans exemple de valeur : un petit modèle recopie les exemples d'un prompt (probable origine de « sans sucre »).
+
+## Mesures en mode réel (machine de 8 Go, 4 cœurs, sans GPU)
+Demande : « Un arôme fruits rouges naturel pour ma boisson protéinée », modèles chargés au démarrage en arrière-plan (85 à 111 s), puis gardés 60 min (`ollama ps`indique environ 59 min). Un brief à chaud prend 9,2 s en médiane, de 5,9 à 22,1 s (7 essais en 2 séries, machine de 8 Go sans GPU). Cible de 3 s non atteinte (voir #13). Le schéma JSON est accepté par Ollama.
 
 ## Comment tester
 `ruff check .` · `mypy` · `pytest` · régénérer le contrat : `python -m scripts.export_openapi`

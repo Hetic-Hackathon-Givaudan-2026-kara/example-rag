@@ -19,7 +19,7 @@ APPLICATIONS = (
     ("boisson", "boisson"),
     ("yaourt", "yaourt"),
     ("biscuit", "biscuit"),
-    ("savon", "gamme de savons"),
+    ("savon", "savons"),
 )
 NOTES = (
     "fruits rouges",

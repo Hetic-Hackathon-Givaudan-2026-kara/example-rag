@@ -7,6 +7,8 @@ from app.clients.fake_chat_client import FakeChatClient
 from app.core.errors import LLMUnavailableError
 from app.services.brief_service import SYSTEM_PROMPT, extract_brief
 
+DEMO_TEXT = "Un arôme fruits rouges naturel pour ma boisson protéinée"
+
 DEMO_REPLY = json.dumps(
     {
         "metier": "flavors",
@@ -51,21 +53,21 @@ class BrokenLLM:
 
 
 def test_valid_reply_becomes_a_brief() -> None:
-    brief = extract_brief("demande", ScriptedLLM([DEMO_REPLY]), max_tokens=200)
+    brief = extract_brief(DEMO_TEXT, ScriptedLLM([DEMO_REPLY]), max_tokens=200)
     assert brief.completude == 75
     assert brief.champs_manquants == ["format"]
 
 
 def test_invalid_reply_is_retried_once() -> None:
     llm = ScriptedLLM(["pas du json", DEMO_REPLY])
-    brief = extract_brief("demande", llm, max_tokens=200)
+    brief = extract_brief(DEMO_TEXT, llm, max_tokens=200)
     assert llm.calls == 2
     assert brief.completude == 75
 
 
 def test_two_invalid_replies_give_an_empty_brief() -> None:
     llm = ScriptedLLM(["pas du json", '{"prix": 3}'])
-    brief = extract_brief("demande", llm, max_tokens=200)
+    brief = extract_brief(DEMO_TEXT, llm, max_tokens=200)
     assert llm.calls == 2
     assert brief.completude == 0
     assert brief.champs_manquants == ["application", "profil_olfactif", "format", "naturel"]
@@ -84,7 +86,7 @@ def test_client_text_is_data_and_comes_last() -> None:
 
 def test_unavailable_model_is_not_hidden() -> None:
     with pytest.raises(LLMUnavailableError):
-        extract_brief("demande", BrokenLLM(), max_tokens=200)
+        extract_brief(DEMO_TEXT, BrokenLLM(), max_tokens=200)
 
 
 def test_fake_client_gives_the_demo_brief() -> None:
@@ -92,3 +94,22 @@ def test_fake_client_gives_the_demo_brief() -> None:
     brief = extract_brief(text, FakeChatClient(), max_tokens=200)
     assert brief.completude == 75
     assert brief.champs_manquants == ["format"]
+
+
+def test_fields_invented_by_the_model_are_dropped() -> None:
+    # Cas réel observé : le modèle 1,5B avait ajouté format « liquide » et contraintes « sans sucre »
+    reply = json.dumps(
+        {
+            "metier": "flavors",
+            "application": "boisson protéinée",
+            "format": "liquide",
+            "profil_olfactif": ["fruits rouges"],
+            "naturel": True,
+            "contraintes": ["sans sucre"],
+        }
+    )
+    brief = extract_brief(DEMO_TEXT, ScriptedLLM([reply]), max_tokens=200)
+    assert brief.format is None
+    assert brief.contraintes is None
+    assert brief.champs_manquants == ["format"]
+    assert brief.completude == 75
