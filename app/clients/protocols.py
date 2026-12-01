@@ -1,15 +1,15 @@
-"""Contrat commun des clients de génération : Ollama en vrai, faux modèle pour le développement."""
+"""Contrat du client de modèle, pour que les tests injectent un faux."""
 
 from typing import Any, Protocol
 
 
-class ChatClient(Protocol):
-    def chat(
-        self,
-        messages: list[dict[str, str]],
-        *,
-        schema: dict[str, Any] | None = None,
-        max_tokens: int | None = None,
-    ) -> str: ...
+class LLMClient(Protocol):
+    model: str
 
-    def warm_up(self) -> None: ...
+    def embed_documents(self, texts: list[str]) -> list[list[float]]: ...
+
+    def embed_query(self, text: str) -> list[float]: ...
+
+    def chat(self, messages: list[dict[str, str]], temperature: float = 0.2) -> str: ...
+
+    def chat_json(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> dict[str, Any] | None: ...
