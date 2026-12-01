@@ -1,79 +1,74 @@
 # Service IA : plateforme de commande intelligente
 
 Service Python / FastAPI du projet « plateforme de commande intelligente » (Givaudan AI Challenge 2026, thématique 02,
-équipe Wintchers, groupe 9). Il transforme la demande d'un client B2B, écrite avec ses mots, en critères structurés
-(le « brief ») grâce à un modèle de langage local. Données fictives uniquement. L'interface et les commandes sont dans
-le dépôt `hackathon-app`.
+équipe Wintchers, groupe 9) : recherche sémantique (RAG PostgreSQL/pgvector) et modèle de langage local (Ollama).
+Corpus simulé et sourcé (`data/SOURCES.md`), aucune donnée réelle de Givaudan.
 
-## Ce qui est réel, ce qui ne l'est pas
+Le code a été développé dans le dossier `ia/` du dépôt de l'application (`hackathon-app`), puis reporté ici.
 
-| Fonction | État |
-| :-- | :-- |
-| `GET /health` | Réel |
-| `POST /brief` : extraction des critères par Qwen 2.5 1,5B (Ollama) | Réel, avec un contrôle de traçabilité côté serveur |
-| Mode démo `LLM_MODE=fake` (faux modèle à mots-clés) | Simulé, signalé par l'en-tête `X-LLM-Mode: fake` |
-| Questions de précision (`/questions`, carte #16) | Pas encore dans ce dépôt |
-| Catalogue et recommandation (`/recommend`, cartes #15 et #17) | Pas encore dans ce dépôt |
-| Relais vers un expert, e-mails, prix, délais | Simulés ou hors périmètre |
+## Routes
 
-## Démarrage rapide
+| Route | Clé | Rôle |
+| :-- | :-- | :-- |
+| `GET /health` | non | État de la base de connaissances et modèles utilisés |
+| `POST /search` | oui | Passages retrouvés, sans modèle de langage |
+| `POST /answer` | oui | Réponse à une question à partir des passages retrouvés |
+| `POST /brief` | oui | Mise à jour du brief à partir d'un message du client |
+| `POST /match` | oui | Jusqu'à trois références qui correspondent au brief |
+| `POST /criteria` | oui | Famille de goût et application lues dans une demande libre |
+| `POST /similarity` | oui | Proximité entre une demande et des fiches |
 
-Prérequis : Python 3.12.
+## Tester dans le Swagger
 
-    python -m venv .venv && source .venv/bin/activate
+Prérequis : Python 3.12, Docker (pour la base), [Ollama](https://ollama.com).
+
+    python -m venv .venv && source .venv/bin/activate   # Windows : .venv\Scripts\activate
     pip install -r requirements-dev.txt
-    cp .env.example .env
-
-Sans Ollama (faux modèle) :
-
-    LLM_MODE=fake uvicorn app.main:app --port 8000
-
-Avec Ollama (mode réel) :
-
-    ollama pull qwen2.5:1.5b-instruct-q4_K_M
+    cp .env.example .env                                # puis choisir sa valeur d'API_KEY
+    docker compose up -d                                # PostgreSQL 17 + pgvector
+    ollama pull qwen2.5:3b
     ollama pull nomic-embed-text
+    python -m scripts.ingest                            # indexe le corpus de data/
     uvicorn app.main:app --port 8000
 
-Un essai :
+Ouvrir `http://localhost:8000/docs`, cliquer sur **Authorize**, saisir la valeur d'`API_KEY`, puis « Try it out ».
 
-    curl -s -X POST localhost:8000/brief -H "Content-Type: application/json" \
-      -d '{"texte": "Un arôme fruits rouges naturel pour ma boisson protéinée"}'
+Sans Docker : un PostgreSQL avec l'extension `vector` suffit, à indiquer dans `DATABASE_URL`.
 
-Documentation interactive : `http://localhost:8000/docs`. Contrat d'API : `openapi.yaml`.
-Le chargement des modèles prend 85 à 111 s au démarrage sur la machine de développement : il se fait en arrière-plan.
+Exemples de corps de requête :
 
-## Mesures (machine de 8 Go, 4 cœurs, sans GPU)
+| Route | Corps |
+| :-- | :-- |
+| `/search`, `/answer` | `{"question": "Quel arôme pêche résiste à un traitement UHT ?"}` |
+| `/brief` | `{"message": "Je cherche un arôme vanille naturel pour une boisson protéinée, 800 kg"}` |
+| `/match` | `{"brief": {"application": "boisson protéinée en poudre", "profil_olfactif": "vanille", "volume": "800 kg"}}` |
+| `/criteria` | `{"text": "Un arôme vanille pour un yaourt", "families": ["vanille"], "applications": ["produit laitier"]}` |
+| `/similarity` | `{"text": "vanille", "codes": ["aroma-citrus-001"]}` |
 
-- Premier appel à froid : 85 à 111 s (chargement du modèle).
-- Un brief à chaud : médiane 9,2 s, de 5,9 à 22,1 s (7 essais). La cible initiale de 3 s n'est pas atteinte.
-- Qualité : sur 4 demandes, le modèle seul a rempli un champ non dit dans 3 cas ; le contrôle côté serveur les a écartés.
-  Premier essai, pas une évaluation. Détails : `docs/branches/01-ollama-qwen-setup.md` et `03-brief-route.md`.
+Erreurs : `401` clé absente ou fausse, `422` corps invalide, `502` Ollama injoignable, `503` base injoignable ou vide.
+Le premier appel au modèle est lent (chargement en mémoire).
 
 ## Structure
 
-    app/api/        routes HTTP et assemblage des dépendances
-    app/services/   logique métier : extraction du brief, contrôle de traçabilité
-    app/clients/    Ollama et faux modèle
-    app/repositories/  accès à ChromaDB
-    app/schemas/    forme des données
-    app/core/       configuration, erreurs, journalisation
-    docs/           architecture, conventions, une note par branche
-    schema/         schéma JSON du brief et exemples
-    scripts/        exports du schéma et du contrat
+    app/api/           routes HTTP, clé d'API et assemblage des dépendances
+    app/services/      logique métier : brief, recommandations, réponses, critères, indexation
+    app/clients/       Ollama
+    app/repositories/  accès à PostgreSQL/pgvector
+    app/schemas/       forme des données
+    app/core/          configuration, erreurs
+    data/              corpus et jeu d'évaluation
+    scripts/           indexation, évaluation, export du contrat
+    docs/              architecture, conventions, une note par branche
 
 ## Qualité
 
     ruff check .
     mypy
     pytest
+    python -m scripts.evaluate            # recherche ; ajouter --answers pour les réponses
 
-La CI (GitHub Actions) lance ces trois contrôles à chaque push.
-
-## Documentation
-
-- `docs/architecture.md` : couches et règles de dépendance
-- `CONTRIBUTING.md` : branches, commits, pull requests, ajouter une route
-- `docs/branches/` : décisions et mesures de chaque branche
+La CI (GitHub Actions) lance `ruff`, `mypy` et `pytest` à chaque push. Les tests n'ont besoin ni d'Ollama ni de la base.
+Contrat d'API : `openapi.yaml`.
 
 ## Origine et licence
 
