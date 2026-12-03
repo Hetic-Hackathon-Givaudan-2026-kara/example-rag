@@ -146,7 +146,7 @@ def run_all(args: argparse.Namespace) -> list[dict]:
     try:  # réveille les modèles : le premier appel à froid peut durer plus d'une minute
         urllib.request.urlopen(f"{args.base_url}/health", timeout=args.timeout).read()
     except (urllib.error.URLError, OSError) as exc:
-        raise SystemExit(f"API injoignable sur {args.base_url} : {exc}")
+        raise SystemExit(f"API injoignable sur {args.base_url} : {exc}")  from exc
 
     # Réchauffe le modèle (le 1er appel à froid dépasse le délai de l'API) ; résultat ignoré
     call_brief(args.base_url, "arôme fruits rouges", args.timeout)
