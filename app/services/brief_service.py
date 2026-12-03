@@ -5,8 +5,9 @@ import logging
 from pydantic import ValidationError
 
 from app.clients.protocols import ChatClient
-from app.schemas.brief import Brief, BriefExtraction
+from app.schemas.brief import Brief, BriefExtraction, UniteVolume, Volume
 from app.services.grounding import ground_extraction
+from app.services.volume import extraire_volume
 
 logger = logging.getLogger(__name__)
 
@@ -38,6 +39,15 @@ def build_brief(extraction: BriefExtraction) -> Brief:
     completude = round(100 * (len(CORE_FIELDS) - len(missing)) / len(CORE_FIELDS))
     return Brief(**extraction.model_dump(), champs_manquants=missing, completude=completude)
 
+def _completer_volume(extraction: BriefExtraction, text: str) -> BriefExtraction:
+    # Le volume est une quantité écrite dans le texte : on la lit par règle plutôt que par le modèle.
+    if extraction.volume is not None:
+        return extraction
+    trouve = extraire_volume(text)
+    if trouve is None:
+        return extraction
+    valeur, unite = trouve
+    return extraction.model_copy(update={"volume": Volume(valeur=valeur, unite=UniteVolume(unite))})
 
 def extract_brief(text: str, llm: ChatClient, *, max_tokens: int, attempts: int = 2) -> Brief:
     messages = [
@@ -55,6 +65,6 @@ def extract_brief(text: str, llm: ChatClient, *, max_tokens: int, attempts: int 
         grounded, dropped = ground_extraction(extraction, text)
         if dropped:
             logger.info("Brief : champs écartés faute de trace dans le texte : %s", ", ".join(dropped))
-        return build_brief(grounded)
+        return build_brief(_completer_volume(grounded, text))
     # Deux sorties invalides : brief vide, le client sera interrogé (« à préciser »)
     return build_brief(BriefExtraction())
