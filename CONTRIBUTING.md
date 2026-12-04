@@ -26,9 +26,10 @@
 4. Les tests dans `tests/unit/`.
 5. `python -m scripts.export_openapi`, puis commiter `openapi.yaml` (un test échoue s'il n'est pas à jour).
 
-Un router n'appelle jamais Ollama ni Chroma : il passe par un service. Seul `app/api/deps.py` assemble les clients.
+Un router n'appelle jamais Ollama ni la base : il passe par un service. Seul `app/api/deps.py` assemble les clients.
 
 ## Règles de qualité
-- Une valeur extraite par le modèle doit avoir une trace dans le texte du client (`app/services/grounding.py`).
-- Aucun prix ni délai inventé, aucune donnée réelle, aucun secret dans le dépôt (`.env` est ignoré par Git).
+- Les chiffres cités par le modèle doivent figurer dans les sources (`is_grounded`, `app/services/text.py`).
+- Une section de `data/` n'entre dans l'index qu'après relecture humaine : `python -m scripts.ingest --approuver`.
+- Aucun prix ni délai inventé (ceux de `data/` sont fictifs), aucune donnée réelle, aucun secret dans le dépôt (`.env` est ignoré par Git).
 - Une mesure se note avec ses conditions : machine, modèle, nombre d'essais.

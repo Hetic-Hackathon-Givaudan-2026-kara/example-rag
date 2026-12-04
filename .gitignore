@@ -3,9 +3,6 @@
 venv/
 env/
 
-# Base vectorielle (régénérée avec ingest.py)
-chroma_db/
-
 # Python
 __pycache__/
 *.py[cod]
@@ -26,3 +23,5 @@ Thumbs.db
 .ruff_cache/
 .coverage
 htmlcov/
+# Journal de sécurité des garde-fous
+logs/
