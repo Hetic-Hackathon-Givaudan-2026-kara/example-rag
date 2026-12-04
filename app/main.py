@@ -1,65 +1,54 @@
 """Point d'entrée du service IA : `uvicorn app.main:app`."""
 
 import logging
-import threading
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-from app.api.deps import get_chat_client
-from app.api.routers import brief, health
-from app.clients.protocols import ChatClient
+from app.api.routers import assistant, health, journey, nota, rag, security
 from app.core.config import Settings, get_settings
-from app.core.errors import LLMUnavailableError
-from app.core.log_config import configure_logging
+from app.core.errors import DatabaseUnavailableError, LLMUnavailableError, ModelError
 
-logger = logging.getLogger(__name__)
+logger = logging.getLogger("uvicorn.error")
 
 
-def _warm_up_in_background(client: ChatClient) -> None:
-    """Charge les modèles sans bloquer le démarrage : le premier chargement dure 85 à 111 s."""
-
-    def run() -> None:
-        try:
-            client.warm_up()
-            logger.info("Modèles chargés en mémoire")
-        except LLMUnavailableError:
-            logger.warning("Mise en route impossible : Ollama ne répond pas")
-
-    threading.Thread(target=run, name="llm-warm-up", daemon=True).start()
+def _error(status: int, exc: Exception) -> JSONResponse:
+    return JSONResponse(status_code=status, content={"detail": str(exc)})
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     resolved = settings or get_settings()
-    configure_logging(resolved.log_level)
-
-    @asynccontextmanager
-    async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        if resolved.llm_mode == "real":
-            _warm_up_in_background(get_chat_client())
-        yield
+    if not resolved.api_key:
+        logger.warning("API_KEY absente : les routes protégées répondront 401 (voir .env.example)")
 
     app = FastAPI(
-        title="Service IA - commande intelligente",
-        version="0.1.0",
-        description=(
-            "Extrait les critères d'une demande de client B2B (brief), pose des questions de précision et "
-            "recommande des références du catalogue. Données fictives. L'en-tête X-LLM-Mode indique si la "
-            "réponse vient du vrai modèle (real) ou d'un faux modèle de démonstration (fake)."
-        ),
-        lifespan=lifespan,
+        title="SmartOrder — IA Data",
+        description="Recherche sémantique (pgvector) et réponses générées par un LLM Ollama "
+        "à partir du corpus simulé de data/ (sources : data/SOURCES.md).",
+        version="1.0.0",
     )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=resolved.cors_origins_list,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-LLM-Mode"],
     )
-    app.include_router(health.router)
-    app.include_router(brief.router)
+
+    @app.exception_handler(LLMUnavailableError)
+    def llm_unavailable(_: Request, exc: LLMUnavailableError) -> JSONResponse:
+        return _error(502, exc)
+
+    @app.exception_handler(ModelError)
+    def model_error(_: Request, exc: ModelError) -> JSONResponse:
+        return _error(503, exc)
+
+    @app.exception_handler(DatabaseUnavailableError)
+    def database_unavailable(_: Request, exc: DatabaseUnavailableError) -> JSONResponse:
+        return _error(503, exc)
+
+    for router in (health.router, rag.router, security.router, assistant.router, journey.router, nota.router):
+        app.include_router(router)
     return app
 
 
