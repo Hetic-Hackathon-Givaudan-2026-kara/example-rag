@@ -27,6 +27,14 @@ class Settings(BaseSettings):
     chunk_size: int = 1200  # en caractères
     top_k: int = 4
 
+    # --- Garde-fous ---
+    # Sections relues et validées : seules elles entrent dans l'index
+    approved_file: Path = ROOT_DIR / "data" / "sections_approuvees.json"
+    # « non » : sans liste d'approbation, la détection décide seule (mesures uniquement)
+    approbation: str = "oui"
+    # Journal des blocages (jamais le contenu écarté)
+    security_log: Path = ROOT_DIR / "logs" / "securite.jsonl"
+
     # --- API ---
     # Adresses autorisées, séparées par des virgules
     cors_origins: str = "http://localhost:5173"

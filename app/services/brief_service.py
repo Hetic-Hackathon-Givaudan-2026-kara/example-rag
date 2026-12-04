@@ -1,29 +1,27 @@
-"""Mise à jour du brief : le LLM lit le goût et l'application, des règles lisent le reste."""
+"""Mise à jour du brief : le modèle lit le produit et le goût, des règles lisent le reste, et les
+exigences contradictoires sont signalées avant toute recommandation."""
 
-import difflib
 import re
-from typing import Any
 
 from app.clients.protocols import LLMClient
 from app.schemas.brief import BriefRequest, LiveBrief
+from app.services import analyse, guard
 from app.services.text import normalize
 
 BRIEF_FIELDS = ["application", "profil_olfactif", "volume", "prix_cible", "allergenes", "contraintes"]
-# Le LLM n'extrait que ces deux champs ; les autres viennent de règles (pas d'invention de chiffres)
-LLM_FIELDS = ["application", "profil_olfactif"]
 
-
-BRIEF_SCHEMA: dict[str, Any] = {
-    "type": "object",
-    "properties": {field: {"type": ["string", "null"]} for field in LLM_FIELDS},
-    "required": LLM_FIELDS,
-}
-
-BRIEF_PROMPT = """Tu extrais deux informations du message d'un client B2B d'un fournisseur d'arômes et de fragrances :
-- application : le produit fini dans lequel l'arôme ou la fragrance sera utilisé, avec son format s'il est donné.
-- profil_olfactif : les goûts, notes ou odeurs recherchés.
-Recopie les mots du client. Si une information n'est pas dans le message, mets null. N'invente rien.
-Réponds uniquement avec l'objet JSON."""
+# Complément du modèle : produits et goûts reconnus à coup sûr
+APPLICATION_RE = (
+    r"\b(?:boissons? (?:proteinees?|lactees?|energisantes?|vegetales?)(?: en poudre)?|the glace(?: pret a boire)?|"
+    r"yaourts?(?: brasses?| a boire)?|smoothies?|limonades?|sirops?|sodas?|biscuits?|desserts?|bonbons?|shakes?|"
+    r"savons?|shampo\w+|gels? douche|lessives?|bougies?|boissons?)\b"
+)
+TASTES = ("vanille", "peche", "fraise", "framboise", "citron", "orange", "mangue", "noisette", "chocolat",
+          "caramel", "cafe", "menthe", "pomme", "cerise", "cassis", "ananas", "passion", "coco", "bergamote",
+          "pamplemousse", "mandarine", "yuzu", "litchi", "abricot", "banane", "cannelle", "lavande", "rose",
+          "jasmin", "agrumes", "fruits rouges", "exotique", "gourmand", "boise", "floral")
+VAGUE_RE = re.compile(r"^(?:(?:un|une|mon|ma|notre|le|la|nouvel\w*|nouveau|bon\w*|sympa\w*|original\w*|"
+                      r"quelque|chose|produit\w*|gamme|projet|arome\w*|parfum\w*|de|pour)\b\W*)+$")
 
 VOLUME_RE = re.compile(r"\d[\d\s.,]*\s?(?:kg|kilos?|tonnes?|t\b|litres?|l\b)", re.IGNORECASE)
 PRICE_RE = re.compile(r"\d[\d\s.,]*\s?(?:€|euros?)(?:\s?/\s?kg)?", re.IGNORECASE)
@@ -41,21 +39,6 @@ ALLERGEN_TERMS = {
     "sulfite": "sulfites", "lupin": "lupin", "poisson": "poisson", "crustace": "crustacés",
     "mollusque": "mollusques",
 }
-
-
-def align_to_message(value: str, message: str) -> str:
-    """Remplace les mots déformés par le LLM (« franche ») par ceux du client (« fraîche »)."""
-    words = re.findall(r"[\w'’-]+", message)
-    by_norm = {normalize(w): w for w in words}
-
-    def fix(match: re.Match[str]) -> str:
-        word = match.group(0)
-        if len(word) < 4 or normalize(word) in by_norm:
-            return word
-        close = difflib.get_close_matches(normalize(word), by_norm, n=1, cutoff=0.75)
-        return by_norm[close[0]] if close else word
-
-    return re.sub(r"[\w'’-]+", fix, value)
 
 
 def rule_based(message: str) -> dict[str, str]:
@@ -81,38 +64,69 @@ def rule_based(message: str) -> dict[str, str]:
     return found
 
 
+def literal_slice(pattern: str, message: str) -> str | None:
+    """Mots du client (avec leurs accents) correspondant à un motif cherché sans accents."""
+    folded = "".join((normalize(c) or " ")[0] for c in message)
+    m = re.search(pattern, folded)
+    return message[m.start():m.end()] if m else None
+
+
+def read_need(message: str, llm: LLMClient) -> dict[str, str]:
+    """Produit et goût : le modèle lit, les listes connues complètent ce qu'il a manqué."""
+    found = {k: v for k, v in analyse.need(message, llm).items() if not VAGUE_RE.match(normalize(v))}
+    if "application" not in found and (value := literal_slice(APPLICATION_RE, message)):
+        found["application"] = value
+    profile = normalize(found.get("profil_olfactif", ""))
+    missed = [t for taste in TASTES
+              if (t := literal_slice(rf"\b{taste}\b", message)) and normalize(t) not in profile]
+    if missed:
+        found["profil_olfactif"] = ", ".join(filter(None, [found.get("profil_olfactif"), *missed]))
+    return found
+
+
+def find_conflict(message: str, llm: LLMClient) -> str | None:
+    """Les deux exigences opposées du message, ou None."""
+    norm = normalize(message)
+    if re.search(r"\bnaturel", norm) and re.search(r"\b(?:de synthese|synthetique|artificiel)", norm) \
+            and not re.search(r"naturel\w* ou |(?:synthese|synthetique|artificiel\w*) ou ", norm):
+        return "« naturel » et « de synthèse »"
+    if pair := analyse.conflict(message, llm):
+        return f"« {pair[0]} » et « {pair[1]} »"
+    return None
+
+
 def update_brief(body: BriefRequest, llm: LLMClient) -> LiveBrief:
     brief = body.brief.model_dump()
     message = body.message.strip()
+    clarifying = brief.pop("a_clarifier")
     is_first = all(v is None for v in brief.values())
     # Le front pose une question sur le premier champ vide : le message y répond
-    answered = None if is_first else next((f for f in BRIEF_FIELDS if brief[f] is None), None)
+    answered = None if is_first or clarifying else next((f for f in BRIEF_FIELDS if brief[f] is None), None)
 
-    extracted = llm.chat_json(
-        [{"role": "system", "content": BRIEF_PROMPT},
-         {"role": "user", "content": f"Brief actuel : {brief}\nNouveau message du client : {message}"}],
-        BRIEF_SCHEMA,
-    ) or {}
-    extracted = {k: align_to_message(v.strip(), message) for k, v in extracted.items()
-                 if k in LLM_FIELDS and isinstance(v, str) and v.strip() and v.strip().lower() != "null"}
     rules = rule_based(message)
+    # La réponse à une contradiction la tranche : si le client choisit la synthèse, « naturel » est retiré
+    if clarifying and re.search(r"synthese|synthetique|artificiel|prix|moins cher", normalize(message)):
+        rules.pop("contraintes", None)
+        tags = [t for t in (brief["contraintes"] or "").split(", ") if t and t != "naturel"]
+        brief["contraintes"] = ", ".join(tags) or None
 
-    for field, value in {**extracted, **rules}.items():
+    for field, value in {**read_need(message, llm), **rules}.items():
         current = brief[field]
         if current is None or current in PLACEHOLDERS:
             brief[field] = value
         elif field == "contraintes" and value not in current:
             brief[field] = f"{current}, {value}"
 
-    if is_first and brief["application"] is None:
-        brief["application"] = message
     if answered and brief[answered] is None:
         if NEGATIVE_RE.match(message):
             brief[answered] = PLACEHOLDER_FOR.get(answered, "Non précisé")
-        elif not rules.keys() - {answered}:
+        elif not rules.keys() - {answered} and not VAGUE_RE.match(normalize(message)):
             # Le client répond à la question posée… sauf s'il parle d'autre chose
             if answered not in ("volume", "prix_cible") or re.search(r"\d", message):
                 brief[answered] = message
             elif brief["profil_olfactif"]:
                 brief["profil_olfactif"] = f"{brief['profil_olfactif']}, {message}"
+    brief["a_clarifier"] = None if clarifying else find_conflict(message, llm)
+    if brief["a_clarifier"]:
+        guard.log_event("demande", "contradiction", f"demande : {message}")
     return LiveBrief(**brief)

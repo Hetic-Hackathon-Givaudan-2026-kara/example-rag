@@ -7,6 +7,7 @@ from typing import Any
 from app.clients.protocols import LLMClient
 from app.repositories.knowledge_repository import KnowledgeRepository
 from app.schemas.match import MatchRequest, MatchResponse, Recommendation
+from app.services import faits
 from app.services.brief_service import ALLERGEN_TERMS, BRIEF_FIELDS
 from app.services.retrieval import run_search, to_source
 from app.services.text import is_grounded, normalize
@@ -58,9 +59,11 @@ Ne décris que ce qui est écrit dans la fiche : si le produit ne correspond pas
 n'affirme pas le contraire. En français. Réponds uniquement avec l'objet JSON."""
 
 
-def minimum_volume(meta: dict[str, Any]) -> int | None:
-    m = re.search(r"minimale de commande (\d+) kg", meta.get("conditionnement", ""))
-    return int(m.group(1)) if m else None
+def ask(message: str) -> MatchResponse:
+    """Question au client, sans proposition."""
+    return MatchResponse(recommendations=[], assistantMessage=message, sources=[])
+
+
 
 
 def parse_kg(text: str | None) -> float | None:
@@ -197,9 +200,15 @@ def match_brief(body: MatchRequest, repo: KnowledgeRepository, llm: LLMClient) -
     """Recommande jusqu'à trois références qui correspondent vraiment au brief."""
     """Recommande jusqu'à trois références qui correspondent vraiment au brief."""
     brief = body.brief
+    if brief.a_clarifier:
+        return ask(f"Votre demande contient deux exigences qui semblent incompatibles : {brief.a_clarifier}. "
+                   "Laquelle est prioritaire pour vous ?")
+    # Sans produit ni goût, une recommandation serait devinée : on demande d'abord
+    missing = [f for f in ("application", "profil_olfactif") if getattr(brief, f) is None]
+    if missing:
+        return ask("Avant de vous proposer une référence, il me manque une information. "
+                   + " ".join(FOLLOWUPS[f] for f in missing))
     context_text = " ".join(filter(None, [brief.application, brief.profil_olfactif, brief.contraintes]))
-    if not context_text:
-        return MatchResponse(recommendations=[], assistantMessage=FOLLOWUPS["application"], sources=[])
     norm = normalize(context_text)
     category = "Fragrance" if FRAGRANCE_WORDS.search(norm) and not FLAVOR_WORDS.search(norm) else "Flavor"
     wanted_format = ("Poudre à mélanger" if POWDER_WORDS.search(norm)
@@ -281,7 +290,7 @@ def match_brief(body: MatchRequest, repo: KnowledgeRepository, llm: LLMClient) -
     recommendations = []
     for row in top:
         meta = row["metadata"]
-        moq = minimum_volume(meta)
+        moq = faits.minimum_volume(meta)
         recommendations.append(Recommendation(
             id=row["ref_code"],
             name=row["section"],
@@ -371,7 +380,7 @@ def order_summary(recs: list[Recommendation], rows: list[dict[str, Any]], volume
     best, meta = recs[0], rows[0]["metadata"]
     lines = []
     if volume_kg:
-        moq = minimum_volume(meta)
+        moq = faits.minimum_volume(meta)
         moq_txt = f" (minimum de commande {moq} kg respecté)" if moq and volume_kg >= moq else (
             f" (attention : en dessous du minimum de commande de {moq} kg)" if moq else "")
         lines.append(f"pour {int(volume_kg)} kg de {best.name}, prévoir {best.packaging}{moq_txt}")

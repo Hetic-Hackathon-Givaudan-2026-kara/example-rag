@@ -1,6 +1,7 @@
 """Faux modèle et faux dépôt : les tests ne contactent ni Ollama ni PostgreSQL."""
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -8,6 +9,7 @@ from fastapi.testclient import TestClient
 
 from app.api.deps import get_llm, get_repository
 from app.core.config import ROOT_DIR, Settings, get_settings
+from app.core.errors import ModelError
 from app.main import create_app
 from app.services.ingest_service import load_fiches
 
@@ -19,7 +21,8 @@ class FakeLLM:
 
     def __init__(self) -> None:
         self.text = "Réponse de test."
-        self.json: dict[str, Any] | None = None
+        # Réponse JSON : un dict fixe, ou une fonction du dernier message (plusieurs questions au modèle)
+        self.json: dict[str, Any] | Callable[[str], dict[str, Any] | None] | None = None
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         return [[0.0] for _ in texts]
@@ -31,7 +34,13 @@ class FakeLLM:
         return self.text
 
     def chat_json(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> dict[str, Any] | None:
-        return self.json
+        return self.json(messages[-1]["content"]) if callable(self.json) else self.json
+
+    def chat_json_strict(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> dict[str, Any]:
+        raw = self.chat_json(messages, schema)
+        if raw is None:
+            raise ModelError("faux modèle sans réponse")
+        return raw
 
 
 class FakeRepository:
@@ -65,8 +74,21 @@ class FakeRepository:
     def product_names(self) -> list[tuple[str, str]]:
         return [(f["section"], f["ref_code"]) for f in self.fiches]
 
+    def sheets(self, ref_codes: list[str]) -> list[dict[str, Any]]:
+        return [{**f, "score": 1.0} for f in self.fiches if f["ref_code"] in ref_codes]
+
     def catalog_ids(self, ref_codes: list[str]) -> dict[str, int]:
         return {ref: index for index, ref in enumerate(ref_codes, start=1)}
+
+
+@pytest.fixture(autouse=True)
+def security_log(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
+    """Journal et liste d'approbation propres à chaque test (jamais ceux du dépôt)."""
+    monkeypatch.setenv("SECURITY_LOG", str(tmp_path / "securite.jsonl"))
+    monkeypatch.setenv("APPROVED_FILE", str(tmp_path / "sections_approuvees.json"))
+    get_settings.cache_clear()
+    yield tmp_path / "securite.jsonl"
+    get_settings.cache_clear()
 
 
 @pytest.fixture

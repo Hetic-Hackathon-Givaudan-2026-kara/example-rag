@@ -12,6 +12,9 @@ PROTECTED = [
     ("/match", {"brief": {}}),
     ("/criteria", {"text": "vanille", "families": [], "applications": []}),
     ("/similarity", {"text": "vanille", "codes": []}),
+    ("/nota/understand", {"text": "vanille", "vocab": {}}),
+    ("/nota/suggest", {"text": "vanille", "slot": "notes", "options": [{"id": "vanille", "label": "Vanille"}]}),
+    ("/nota/synthesis", {"verbatim": "vanille"}),
 ]
 
 
@@ -61,7 +64,8 @@ def test_match_without_context_asks_for_the_application(client: TestClient) -> N
 
 
 def test_match_returns_at_most_three_references(client: TestClient) -> None:
-    body = client.post("/match", json={"brief": {"application": "boisson", "volume": "500 kg"}}).json()
+    brief = {"application": "boisson", "profil_olfactif": "citron", "volume": "500 kg"}
+    body = client.post("/match", json={"brief": brief}).json()
     assert 1 <= len(body["recommendations"]) <= 3
     assert body["recommendations"][0]["quantityKg"] == 500
 

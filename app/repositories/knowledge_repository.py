@@ -106,6 +106,14 @@ class KnowledgeRepository:
             rows = conn.execute("SELECT section, ref_code FROM knowledge_chunks WHERE doc_type = 'fiche_produit'")
             return [(r["section"], r["ref_code"]) for r in rows.fetchall()]
 
+    def sheets(self, ref_codes: list[str]) -> list[dict[str, Any]]:
+        """Fiches produits complètes, par ref_code (score 1 : citées par le client)."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id, doc_type, source, section, ref_code, content, metadata, 1.0::float AS score "
+                "FROM knowledge_chunks WHERE doc_type = 'fiche_produit' AND ref_code = ANY(%s)", [ref_codes])
+            return rows.fetchall()
+
     def catalog_ids(self, ref_codes: list[str]) -> dict[str, int]:
         with self._connect() as conn:
             rows = conn.execute("SELECT ref_code, id FROM catalog_items WHERE ref_code = ANY(%s)", [ref_codes])

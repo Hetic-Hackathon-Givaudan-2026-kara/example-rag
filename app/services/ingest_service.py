@@ -11,6 +11,7 @@ from typing import Any
 
 from app.clients.protocols import LLMClient
 from app.repositories.knowledge_repository import KnowledgeRepository
+from app.services import guard
 
 MARKDOWN_DOCS = {
     "guides_application.md": "guide",
@@ -74,6 +75,17 @@ def load_corpus(data_dir: Path, chunk_size: int) -> list[dict[str, Any]]:
     for filename, doc_type in MARKDOWN_DOCS.items():
         chunks += load_markdown(data_dir, filename, doc_type, chunk_size)
     return chunks
+
+
+def screen(
+    chunks: list[dict[str, Any]], llm: LLMClient, approve: bool = False
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Ce qui a le droit d'entrer dans l'index. `approve` : geste humain, après relecture du corpus,
+    qui rend toutes les sections actuelles accessibles à l'agent."""
+    if approve:
+        guard.save_approved(chunks)
+    # Rien de non validé, de confidentiel ni d'impératif pour le modèle n'entre dans l'index
+    return guard.screen_chunks(chunks, llm)
 
 
 def ingest(chunks: list[dict[str, Any]], repo: KnowledgeRepository, llm: LLMClient) -> dict[str, int]:

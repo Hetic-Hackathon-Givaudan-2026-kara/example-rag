@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 
 from app.core.config import Settings
-from app.core.errors import LLMUnavailableError
+from app.core.errors import LLMUnavailableError, ModelError
 
 
 class OllamaClient:
@@ -54,8 +54,8 @@ class OllamaClient:
             raise LLMUnavailableError(f"Erreur Ollama : {exc}") from exc
         return str(data["message"]["content"]).strip()
 
-    def chat_json(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> dict[str, Any] | None:
-        """Réponse JSON contrainte par un schéma ; None si le modèle n'y arrive pas."""
+    def chat_json_strict(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> dict[str, Any]:
+        """Réponse JSON contrainte par un schéma ; lève ModelError si le modèle n'y arrive pas."""
         try:
             data = self._post(
                 "/api/chat",
@@ -69,6 +69,17 @@ class OllamaClient:
                 timeout=self._settings.llm_timeout,
             )
             parsed = json.loads(data["message"]["content"])
-            return parsed if isinstance(parsed, dict) else None
-        except (httpx.HTTPError, json.JSONDecodeError, KeyError):
+        except httpx.HTTPError as error:
+            raise ModelError(f"Ollama injoignable ou en erreur : {error}") from error
+        except (json.JSONDecodeError, KeyError) as error:
+            raise ModelError("Réponse du modèle illisible") from error
+        if not isinstance(parsed, dict):
+            raise ModelError("Réponse du modèle hors schéma")
+        return parsed
+
+    def chat_json(self, messages: list[dict[str, str]], schema: dict[str, Any]) -> dict[str, Any] | None:
+        """Réponse JSON contrainte par un schéma ; None si le modèle n'y arrive pas."""
+        try:
+            return self.chat_json_strict(messages, schema)
+        except ModelError:
             return None

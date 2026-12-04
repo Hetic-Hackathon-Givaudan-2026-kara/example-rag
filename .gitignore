@@ -23,3 +23,5 @@ Thumbs.db
 .ruff_cache/
 .coverage
 htmlcov/
+# Journal de sécurité des garde-fous
+logs/

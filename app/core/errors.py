@@ -7,3 +7,7 @@ class LLMUnavailableError(RuntimeError):
 
 class DatabaseUnavailableError(RuntimeError):
     """PostgreSQL est injoignable ou la base n'est pas remplie : HTTP 503."""
+
+
+class ModelError(RuntimeError):
+    """Le modèle est injoignable ou sa réponse est inexploitable, là où il est indispensable : HTTP 503."""

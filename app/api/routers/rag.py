@@ -1,7 +1,10 @@
 """Routes du RAG : passages retrouvés et réponses rédigées."""
 
-from fastapi import APIRouter
+from typing import Annotated
 
+from fastapi import APIRouter, Body
+
+from app.api import examples
 from app.api.deps import LLM, Auth, Repository
 from app.schemas.rag import Answer, Passage, Question
 from app.services.answer_service import answer_question
@@ -17,6 +20,8 @@ def search(body: Question, repo: Repository, llm: LLM) -> list[Passage]:
 
 
 @router.post("/answer")
-def answer(body: Question, repo: Repository, llm: LLM) -> Answer:
+def answer(
+    body: Annotated[Question, Body(openapi_examples=examples.QUESTION)], repo: Repository, llm: LLM
+) -> Answer:
     """Répond à une question à partir des passages retrouvés."""
     return answer_question(body, repo, llm)
