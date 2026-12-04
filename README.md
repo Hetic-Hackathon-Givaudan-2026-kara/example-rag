@@ -38,30 +38,70 @@ Le brief signale aussi deux exigences contradictoires (`a_clarifier`) : `/match`
 recommande rien sans produit ni goût. Chaque blocage est écrit dans `logs/securite.jsonl` (sans le contenu écarté),
 lisible par `GET /security/events`.
 
-## Tester dans le Swagger
+## Lancer le Swagger
 
-Prérequis : Python 3.12, Docker (pour la base), [Ollama](https://ollama.com).
+### Ce qu'il faut installer
 
-    python -m venv .venv && source .venv/bin/activate   # Windows : .venv\Scripts\activate
-    pip install -r requirements-dev.txt
-    cp .env.example .env                                # puis choisir sa valeur d'API_KEY
-    docker compose up -d                                # PostgreSQL 17 + pgvector
-    ollama pull qwen2.5:3b
-    ollama pull nomic-embed-text
-    python -m scripts.ingest                            # indexe les sections validées de data/
+| Outil | Pour quoi | Vérifier |
+| :-- | :-- | :-- |
+| Python 3.12 | le service | `python --version` |
+| [Ollama](https://ollama.com) | le modèle de langage et les embeddings, en local | `ollama --version` |
+| Docker | la base PostgreSQL 17 + pgvector | `docker --version` |
+
+Sans Docker : n'importe quel PostgreSQL avec l'extension `vector` convient, à indiquer dans `DATABASE_URL`.
+
+### Étapes (une seule fois)
+
+1. Environnement Python :
+
+       python -m venv .venv
+       source .venv/bin/activate          # Windows : .venv\Scripts\activate
+       pip install -r requirements-dev.txt
+
+2. Configuration : copier `.env.example` en `.env` (Windows : `copy .env.example .env`), puis remplacer
+   `API_KEY=changez-moi` par une valeur de votre choix. C'est la clé à saisir dans le Swagger.
+
+3. Base de données (laisse tourner le conteneur en arrière-plan) :
+
+       docker compose up -d
+
+4. Modèles (Ollama doit être lancé) :
+
+       ollama pull qwen2.5:3b
+       ollama pull nomic-embed-text
+
+5. Indexation du corpus de `data/` (quelques minutes) :
+
+       python -m scripts.ingest
+
+   Le script doit finir par `OK : commande = 7, fiche_produit = 80, guide = 10, reglementation = 8`.
+
+### Lancer et tester
+
     uvicorn app.main:app --port 8000
 
-Ouvrir `http://localhost:8000/docs`, cliquer sur **Authorize**, saisir la valeur d'`API_KEY`, puis « Try it out ».
-Chaque route propose des exemples prêts à l'emploi dans la liste **Examples**, dont des demandes que les
-garde-fous doivent refuser.
+1. Ouvrir `http://localhost:8000/docs`.
+2. Cliquer sur **Authorize** (en haut à droite), saisir la valeur d'`API_KEY` du fichier `.env`, valider.
+3. Ouvrir une route, cliquer sur **Try it out**, choisir un cas dans la liste **Examples**, puis **Execute**.
+
+Chaque route a des exemples prêts à l'emploi, dont des demandes que les garde-fous doivent refuser.
+`GET /health` ne demande pas de clé : c'est le premier test à faire. Le premier appel au modèle peut prendre
+plusieurs dizaines de secondes (chargement en mémoire).
+
+### En cas de problème
+
+| Symptôme | Cause probable | Solution |
+| :-- | :-- | :-- |
+| La page `/docs` ne s'ouvre pas | service arrêté, ou port déjà pris | relancer `uvicorn`, ou changer de port (`--port 8001`) |
+| `401` | clé absente ou différente de `API_KEY` | refaire **Authorize** avec la valeur du `.env` |
+| `422` | corps de requête invalide | repartir d'un exemple de la liste **Examples** |
+| `502` | Ollama injoignable | lancer Ollama, vérifier `OLLAMA_URL` |
+| `503` « PostgreSQL injoignable » | base arrêtée | `docker compose up -d`, vérifier `DATABASE_URL` |
+| `503` « Base vide » | corpus non indexé | `python -m scripts.ingest` |
+| `503` sur `/nota/...` | modèle indisponible ou réponse inexploitable | vérifier `ollama list`, réessayer |
+| `/health` indique moins de 105 passages | sections non validées | relire le corpus, puis `python -m scripts.ingest --approuver` |
 
 Après une modification de `data/`, relire le corpus puis le valider : `python -m scripts.ingest --approuver`.
-
-Sans Docker : un PostgreSQL avec l'extension `vector` suffit, à indiquer dans `DATABASE_URL`.
-
-Erreurs : `401` clé absente ou fausse, `422` corps invalide, `502` Ollama injoignable, `503` base injoignable ou vide,
-ou modèle indisponible pour les routes Nota.
-Le premier appel au modèle est lent (chargement en mémoire).
 
 ## Structure
 
