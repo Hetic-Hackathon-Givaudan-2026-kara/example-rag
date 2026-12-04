@@ -11,6 +11,8 @@ Service Python / FastAPI en couches (ADR-05). Chaque dossier a un seul métier :
 | `app/services/` | Logique métier : enchaîner les étapes, garde-fous | clients, repositories | présent |
 | `app/api/routers/` | Routes HTTP : reçoit, appelle un service, renvoie | services | présent |
 
+Les garde-fous (`guard.py`, `analyse.py`, `faits.py`) sont des services comme les autres.
+
 ## Règle de dépendance
 
 `routers` → `services` → `clients` / `repositories` → `core`.

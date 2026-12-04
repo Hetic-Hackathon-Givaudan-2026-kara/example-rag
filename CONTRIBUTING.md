@@ -30,5 +30,6 @@ Un router n'appelle jamais Ollama ni la base : il passe par un service. Seul `ap
 
 ## Règles de qualité
 - Les chiffres cités par le modèle doivent figurer dans les sources (`is_grounded`, `app/services/text.py`).
+- Une section de `data/` n'entre dans l'index qu'après relecture humaine : `python -m scripts.ingest --approuver`.
 - Aucun prix ni délai inventé (ceux de `data/` sont fictifs), aucune donnée réelle, aucun secret dans le dépôt (`.env` est ignoré par Git).
 - Une mesure se note avec ses conditions : machine, modèle, nombre d'essais.
