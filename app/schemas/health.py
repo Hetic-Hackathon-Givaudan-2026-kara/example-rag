@@ -1,12 +1,10 @@
-"""Schéma de la réponse de GET /health."""
-
-from typing import Literal
+"""Réponse de GET /health."""
 
 from pydantic import BaseModel
 
 
 class HealthResponse(BaseModel):
-    status: Literal["ok"] = "ok"
-    llm_mode: str
+    status: str
+    chunks: dict[str, int]
     llm_model: str
     embed_model: str

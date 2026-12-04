@@ -3,9 +3,6 @@
 venv/
 env/
 
-# Base vectorielle (régénérée avec ingest.py)
-chroma_db/
-
 # Python
 __pycache__/
 *.py[cod]

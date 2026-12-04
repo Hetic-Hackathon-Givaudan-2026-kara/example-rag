@@ -1,18 +1,16 @@
 openapi: 3.1.0
 info:
-  title: Service IA - commande intelligente
-  description: Extrait les critères d'une demande de client B2B (brief), pose des
-    questions de précision et recommande des références du catalogue. Données fictives.
-    L'en-tête X-LLM-Mode indique si la réponse vient du vrai modèle (real) ou d'un
-    faux modèle de démonstration (fake).
-  version: 0.1.0
+  title: SmartOrder — IA Data
+  description: 'Recherche sémantique (pgvector) et réponses générées par un LLM Ollama
+    à partir du corpus simulé de data/ (sources : data/SOURCES.md).'
+  version: 1.0.0
 paths:
   /health:
     get:
       tags:
       - système
       summary: Health
-      description: Indique que le service tourne et quels modèles il utilise.
+      description: État de la base de connaissances et modèles utilisés (sans clé).
       operationId: health_health_get
       responses:
         '200':
@@ -21,14 +19,72 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/HealthResponse'
+  /search:
+    post:
+      tags:
+      - RAG
+      summary: Search
+      description: Passages retrouvés seulement (sans LLM), pour déboguer la recherche.
+      operationId: search_search_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Question'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: '#/components/schemas/Passage'
+                type: array
+                title: Response Search Search Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - APIKeyHeader: []
+  /answer:
+    post:
+      tags:
+      - RAG
+      summary: Answer
+      description: Répond à une question à partir des passages retrouvés.
+      operationId: answer_answer_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Question'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Answer'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - APIKeyHeader: []
   /brief:
     post:
       tags:
-      - brief
-      summary: Create Brief
-      description: Extrait les critères de la demande du client. Ce que le client
-        n'a pas dit vaut null.
-      operationId: create_brief_brief_post
+      - assistant
+      summary: Brief
+      description: Met à jour le brief à partir du nouveau message du client.
+      operationId: brief_brief_post
       requestBody:
         content:
           application/json:
@@ -41,91 +97,199 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Brief'
-        '503':
-          description: Le service d'IA est momentanément indisponible
+                $ref: '#/components/schemas/LiveBrief'
         '422':
           description: Validation Error
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - APIKeyHeader: []
+  /match:
+    post:
+      tags:
+      - assistant
+      summary: Match
+      description: Recommande jusqu'à trois références qui correspondent vraiment
+        au brief.
+      operationId: match_match_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MatchRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MatchResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - APIKeyHeader: []
+  /criteria:
+    post:
+      tags:
+      - parcours
+      summary: Criteria
+      description: 'Qwen lit la demande libre ; la famille qu''il propose n''est retenue
+        que si la recherche
+
+        vectorielle la confirme (les fiches les plus proches de la demande sont de
+        cette famille).'
+      operationId: criteria_criteria_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CriteriaRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CriteriaResponse'
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - APIKeyHeader: []
+  /similarity:
+    post:
+      tags:
+      - parcours
+      summary: Similarity
+      description: Proximité sémantique (cosinus, 1 = identique) entre la demande
+        et chaque fiche (RAG pgvector).
+      operationId: similarity_similarity_post
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SimilarityRequest'
+        required: true
+      responses:
+        '200':
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                additionalProperties:
+                  type: number
+                type: object
+                title: Response Similarity Similarity Post
+        '422':
+          description: Validation Error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HTTPValidationError'
+      security:
+      - APIKeyHeader: []
 components:
   schemas:
-    Brief:
+    Answer:
       properties:
-        metier:
+        answer:
+          type: string
+          title: Answer
+        model:
+          type: string
+          title: Model
+        sources:
+          items:
+            $ref: '#/components/schemas/Source'
+          type: array
+          title: Sources
+      type: object
+      required:
+      - answer
+      - model
+      - sources
+      title: Answer
+    BriefRequest:
+      properties:
+        message:
+          type: string
+          minLength: 1
+          title: Message
+          examples:
+          - Je cherche un arôme vanille pour une boisson protéinée en poudre
+        brief:
+          $ref: '#/components/schemas/LiveBrief'
+          default: {}
+      type: object
+      required:
+      - message
+      title: BriefRequest
+    CriteriaRequest:
+      properties:
+        text:
+          type: string
+          maxLength: 2000
+          minLength: 1
+          title: Text
+          examples:
+          - Un arôme vanille naturel pour une boisson protéinée en poudre
+        families:
+          items:
+            type: string
+          type: array
+          title: Families
+          description: Familles connues du catalogue
+        applications:
+          items:
+            type: string
+          type: array
+          title: Applications
+          description: Applications connues du catalogue
+      type: object
+      required:
+      - text
+      - families
+      - applications
+      title: CriteriaRequest
+    CriteriaResponse:
+      properties:
+        family:
           anyOf:
-          - $ref: '#/components/schemas/Metier'
+          - type: string
           - type: 'null'
+          title: Family
+        format:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Format
+        natural:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+          title: Natural
         application:
           anyOf:
           - type: string
           - type: 'null'
           title: Application
-        format:
-          anyOf:
-          - $ref: '#/components/schemas/Format'
-          - type: 'null'
-        profil_olfactif:
-          anyOf:
-          - items:
-              type: string
-            type: array
-          - type: 'null'
-          title: Profil Olfactif
-        naturel:
-          anyOf:
-          - type: boolean
-          - type: 'null'
-          title: Naturel
-        volume:
-          anyOf:
-          - $ref: '#/components/schemas/Volume'
-          - type: 'null'
-        contraintes:
-          anyOf:
-          - items:
-              type: string
-            type: array
-          - type: 'null'
-          title: Contraintes
-        champs_manquants:
-          items:
-            type: string
-          type: array
-          title: Champs Manquants
-        completude:
-          type: integer
-          maximum: 100.0
-          minimum: 0.0
-          title: Completude
-      additionalProperties: false
+        custom:
+          type: boolean
+          title: Custom
+          default: false
       type: object
-      required:
-      - champs_manquants
-      - completude
-      title: Brief
-      description: 'Ce que l''API renvoie : l''extraction plus deux champs calculés
-        par le code.'
-    BriefRequest:
-      properties:
-        texte:
-          type: string
-          maxLength: 2000
-          minLength: 1
-          title: Texte
-          description: La demande du client, avec ses mots
-      type: object
-      required:
-      - texte
-      title: BriefRequest
-    Format:
-      type: string
-      enum:
-      - poudre
-      - liquide
-      title: Format
+      title: CriteriaResponse
     HTTPValidationError:
       properties:
         detail:
@@ -139,12 +303,12 @@ components:
       properties:
         status:
           type: string
-          const: ok
           title: Status
-          default: ok
-        llm_mode:
-          type: string
-          title: Llm Mode
+        chunks:
+          additionalProperties:
+            type: integer
+          type: object
+          title: Chunks
         llm_model:
           type: string
           title: Llm Model
@@ -153,23 +317,224 @@ components:
           title: Embed Model
       type: object
       required:
-      - llm_mode
+      - status
+      - chunks
       - llm_model
       - embed_model
       title: HealthResponse
-    Metier:
-      type: string
-      enum:
-      - flavors
-      - fragrances
-      title: Metier
-    UniteVolume:
-      type: string
-      enum:
-      - g
-      - kg
-      - t
-      title: UniteVolume
+    LiveBrief:
+      properties:
+        application:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Application
+        profil_olfactif:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Profil Olfactif
+        volume:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Volume
+        prix_cible:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Prix Cible
+        allergenes:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Allergenes
+        contraintes:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Contraintes
+      type: object
+      title: LiveBrief
+    MatchRequest:
+      properties:
+        brief:
+          $ref: '#/components/schemas/LiveBrief'
+      type: object
+      required:
+      - brief
+      title: MatchRequest
+    MatchResponse:
+      properties:
+        recommendations:
+          items:
+            $ref: '#/components/schemas/Recommendation'
+          type: array
+          title: Recommendations
+        assistantMessage:
+          type: string
+          title: Assistantmessage
+        sources:
+          items:
+            $ref: '#/components/schemas/Source'
+          type: array
+          title: Sources
+      type: object
+      required:
+      - recommendations
+      - assistantMessage
+      - sources
+      title: MatchResponse
+    Passage:
+      properties:
+        id:
+          type: string
+          title: Id
+        section:
+          type: string
+          title: Section
+        source:
+          type: string
+          title: Source
+        score:
+          type: number
+          title: Score
+        doc_type:
+          type: string
+          title: Doc Type
+        ref_code:
+          anyOf:
+          - type: string
+          - type: 'null'
+          title: Ref Code
+        content:
+          type: string
+          title: Content
+      type: object
+      required:
+      - id
+      - section
+      - source
+      - score
+      - doc_type
+      - ref_code
+      - content
+      title: Passage
+    Question:
+      properties:
+        question:
+          type: string
+          minLength: 1
+          title: Question
+          examples:
+          - Quel arôme pêche résiste à un traitement UHT ?
+        top_k:
+          type: integer
+          maximum: 12.0
+          minimum: 1.0
+          title: Top K
+          default: 4
+      type: object
+      required:
+      - question
+      title: Question
+    Recommendation:
+      properties:
+        id:
+          type: string
+          title: Id
+          description: ref_code de la référence
+        name:
+          type: string
+          title: Name
+        justification:
+          type: string
+          title: Justification
+        price:
+          type: string
+          title: Price
+        minimumVolume:
+          type: string
+          title: Minimumvolume
+        score:
+          type: number
+          title: Score
+        details:
+          type: string
+          title: Details
+          description: Fiche technique complète, affichée par « Voir la fiche »
+          default: ''
+        catalogId:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Catalogid
+          description: Identifiant catalog_items, pour demander un échantillon
+        packaging:
+          type: string
+          title: Packaging
+          description: Conditionnement proposé pour le volume du brief
+          default: ''
+        quantityKg:
+          anyOf:
+          - type: integer
+          - type: 'null'
+          title: Quantitykg
+          description: Quantité proposée pour la commande (kg)
+        overBudget:
+          type: boolean
+          title: Overbudget
+          description: Prix indicatif au-dessus du prix cible du client
+          default: false
+      type: object
+      required:
+      - id
+      - name
+      - justification
+      - price
+      - minimumVolume
+      - score
+      title: Recommendation
+    SimilarityRequest:
+      properties:
+        text:
+          type: string
+          maxLength: 2000
+          minLength: 1
+          title: Text
+        codes:
+          items:
+            type: string
+          type: array
+          maxItems: 200
+          title: Codes
+          description: Codes des fiches à comparer
+      type: object
+      required:
+      - text
+      - codes
+      title: SimilarityRequest
+    Source:
+      properties:
+        id:
+          type: string
+          title: Id
+        section:
+          type: string
+          title: Section
+        source:
+          type: string
+          title: Source
+        score:
+          type: number
+          title: Score
+      type: object
+      required:
+      - id
+      - section
+      - source
+      - score
+      title: Source
     ValidationError:
       properties:
         loc:
@@ -196,16 +561,8 @@ components:
       - msg
       - type
       title: ValidationError
-    Volume:
-      properties:
-        valeur:
-          type: number
-          exclusiveMinimum: 0.0
-          title: Valeur
-        unite:
-          $ref: '#/components/schemas/UniteVolume'
-      type: object
-      required:
-      - valeur
-      - unite
-      title: Volume
+  securitySchemes:
+    APIKeyHeader:
+      type: apiKey
+      in: header
+      name: x-api-key
